@@ -18,6 +18,8 @@ class MangaDexSource(MangaSource):
 
     def __init__(self) -> None:
         self._headers = {"User-Agent": "Koma/0.1 (self-hosted manga reader)"}
+        self._tags_cache: list[dict[str, str]] = []
+        self._tags_fetched_at: float = 0.0
 
     def _get(self, path: str, params: list[tuple[str, Any]] | dict[str, Any] | None = None) -> dict[str, Any]:
         r = httpx.get(
@@ -53,7 +55,7 @@ class MangaDexSource(MangaSource):
 
         mid = item["id"]
         cover_url = (
-            f"https://uploads.mangadex.org/covers/{mid}/{cover_file}.256.jpg"
+            f"https://uploads.mangadex.org/covers/{mid}/{cover_file}.512.jpg"
             if cover_file
             else ""
         )
@@ -76,34 +78,71 @@ class MangaDexSource(MangaSource):
             content_rating=str(attrs.get("contentRating") or ""),
         )
 
-    def search(self, query: str, limit: int = 24, offset: int = 0) -> list[RemoteSeries]:
+    def get_tags(self) -> list[dict[str, str]]:
+        now = time.time()
+        if self._tags_cache and (now - self._tags_fetched_at) < 86400:
+            return self._tags_cache
+        data = self._get("/manga/tag")
+        tags: list[dict[str, str]] = []
+        for item in data.get("data") or []:
+            attrs = item.get("attributes") or {}
+            name = (attrs.get("name") or {}).get("en")
+            group = str(attrs.get("group") or "theme")
+            if name:
+                tags.append({"id": item["id"], "name": str(name), "group": group})
+        tags.sort(key=lambda t: (t["group"], t["name"].lower()))
+        self._tags_cache = tags
+        self._tags_fetched_at = now
+        return tags
+
+    def search(
+        self,
+        query: str,
+        limit: int = 24,
+        offset: int = 0,
+        *,
+        included_tags: list[str] | None = None,
+        excluded_tags: list[str] | None = None,
+        content_ratings: list[str] | None = None,
+        status: str | None = None,
+        sort: str | None = None,
+    ) -> list[RemoteSeries]:
+        ratings = content_ratings or ["safe", "suggestive", "erotica"]
         params: list[tuple[str, Any]] = [
-            ("title", query),
             ("limit", min(50, limit)),
             ("offset", offset),
             ("includes[]", "cover_art"),
             ("includes[]", "author"),
-            ("contentRating[]", "safe"),
-            ("contentRating[]", "suggestive"),
-            ("contentRating[]", "erotica"),
-            ("order[relevance]", "desc"),
         ]
+        if query.strip():
+            params.append(("title", query.strip()))
+        for cr in ratings:
+            params.append(("contentRating[]", cr))
+        for tid in included_tags or []:
+            params.append(("includedTags[]", tid))
+        if included_tags:
+            params.append(("includedTagsMode", "AND"))
+        for tid in excluded_tags or []:
+            params.append(("excludedTags[]", tid))
+        if excluded_tags:
+            params.append(("excludedTagsMode", "OR"))
+        if status and status in ("ongoing", "completed", "hiatus", "cancelled"):
+            params.append(("status[]", status))
+
+        order_key = {
+            "popular": "order[followedCount]",
+            "rating": "order[rating]",
+            "latest": "order[latestUploadedChapter]",
+            "updated": "order[updatedAt]",
+            "relevance": "order[relevance]",
+        }.get(sort or "", "order[relevance]" if query.strip() else "order[followedCount]")
+        params.append((order_key, "desc"))
+
         data = self._get("/manga", params=params)
         return [self._parse_series(it) for it in data.get("data") or []]
 
     def get_popular(self, limit: int = 24, offset: int = 0) -> list[RemoteSeries]:
-        params: list[tuple[str, Any]] = [
-            ("limit", min(50, limit)),
-            ("offset", offset),
-            ("includes[]", "cover_art"),
-            ("includes[]", "author"),
-            ("contentRating[]", "safe"),
-            ("contentRating[]", "suggestive"),
-            ("contentRating[]", "erotica"),
-            ("order[followedCount]", "desc"),
-        ]
-        data = self._get("/manga", params=params)
-        return [self._parse_series(it) for it in data.get("data") or []]
+        return self.search("", limit=limit, offset=offset, sort="popular")
 
     def get_series(self, remote_id: str) -> RemoteSeries:
         params: list[tuple[str, Any]] = [

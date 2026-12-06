@@ -232,6 +232,14 @@ export function ReaderPage() {
       } else if (e.key.toLowerCase() === 'w') {
         setMode('webtoon')
         persistPref({ reader_mode: 'webtoon' })
+      } else if (e.key.toLowerCase() === 'r') {
+        setDir((prev) => {
+          const nd: ReadingDirection = prev === 'rtl' ? 'ltr' : 'rtl'
+          persistPref({ reading_direction: nd })
+          setStatusMsg(nd === 'rtl' ? 'Reading direction: Right-to-Left (← RTL)' : 'Reading direction: Left-to-Right (LTR →)')
+          setTimeout(() => setStatusMsg(''), 2200)
+          return nd
+        })
       } else if (e.key.toLowerCase() === 'c') {
         setCoverOffset((v) => {
           persistPref({ cover_offset: !v })
@@ -320,34 +328,58 @@ export function ReaderPage() {
               ))}
             </div>
 
-            {mode === 'double' && (
-              <>
+            {mode !== 'webtoon' && (
+              <div
+                title="Reading Direction (R)"
+                className="flex items-center rounded-xl border border-white/10 bg-ink-950/70 p-0.5 font-mono text-[11px] font-semibold"
+              >
                 <button
                   onClick={() => {
-                    const nd = dir === 'rtl' ? 'ltr' : 'rtl'
-                    setDir(nd)
-                    persistPref({ reading_direction: nd })
+                    setDir('rtl')
+                    persistPref({ reading_direction: 'rtl' })
+                    setStatusMsg('Reading direction: Right-to-Left (← RTL)')
+                    setTimeout(() => setStatusMsg(''), 2000)
                   }}
-                  className="rounded-xl border border-white/10 bg-white/[0.05] px-2.5 py-1.5 font-mono text-xs font-semibold uppercase text-paper-200 hover:bg-white/10"
-                >
-                  {dir}
-                </button>
-                <button
-                  title="Cover offset (C)"
-                  onClick={() => {
-                    const nc = !coverOffset
-                    setCoverOffset(nc)
-                    persistPref({ cover_offset: nc })
-                  }}
-                  className={`rounded-xl border px-2.5 py-1.5 text-xs font-medium ${
-                    coverOffset
-                      ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300'
-                      : 'border-white/10 bg-white/[0.05] text-paper-400'
+                  title="Right-to-Left (Manga)"
+                  className={`rounded-lg px-2 py-1 transition ${
+                    dir === 'rtl' ? 'bg-white/15 text-paper-100' : 'text-paper-400 hover:text-paper-200'
                   }`}
                 >
-                  Offset
+                  ← RTL
                 </button>
-              </>
+                <button
+                  onClick={() => {
+                    setDir('ltr')
+                    persistPref({ reading_direction: 'ltr' })
+                    setStatusMsg('Reading direction: Left-to-Right (LTR →)')
+                    setTimeout(() => setStatusMsg(''), 2000)
+                  }}
+                  title="Left-to-Right (Comic / Western)"
+                  className={`rounded-lg px-2 py-1 transition ${
+                    dir === 'ltr' ? 'bg-white/15 text-paper-100' : 'text-paper-400 hover:text-paper-200'
+                  }`}
+                >
+                  LTR →
+                </button>
+              </div>
+            )}
+
+            {mode === 'double' && (
+              <button
+                title="Cover offset (C)"
+                onClick={() => {
+                  const nc = !coverOffset
+                  setCoverOffset(nc)
+                  persistPref({ cover_offset: nc })
+                }}
+                className={`rounded-xl border px-2.5 py-1.5 text-xs font-medium ${
+                  coverOffset
+                    ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300'
+                    : 'border-white/10 bg-white/[0.05] text-paper-400'
+                }`}
+              >
+                Offset
+              </button>
             )}
 
             {/* AI Translation controls */}

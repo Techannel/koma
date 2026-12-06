@@ -94,6 +94,47 @@ export interface RemoteSource {
   base_url: string
 }
 
+export interface RemoteTag {
+  id: string
+  name: string
+  group: string
+}
+
+export interface RemoteVolumeCover {
+  id: string
+  volume: string | null
+  locale: string
+  url: string
+  full_url: string
+}
+
+export interface RemoteCoverCandidate {
+  provider: 'mangadex' | 'anilist' | string
+  remote_id: string
+  title: string
+  alt_titles: string[]
+  author: string
+  description: string
+  status: string
+  year: number | null
+  cover_url: string
+  score: number
+  supports_volumes: boolean
+  volumes?: RemoteVolumeCover[]
+}
+
+export interface CoverFetchResult {
+  matched?: boolean
+  queued?: boolean
+  job_id?: number
+  series_id?: number
+  provider?: string
+  matched_title?: string
+  series_cover_saved?: boolean
+  volume_covers_applied?: number
+  total_remote_volumes?: number
+}
+
 export interface RemoteSeries {
   source_id: string
   remote_id: string

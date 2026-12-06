@@ -1,10 +1,13 @@
 import type {
   Chapter,
+  CoverFetchResult,
   Job,
   PageDim,
   PageTranslationResponse,
+  RemoteCoverCandidate,
   RemoteSeries,
   RemoteSource,
+  RemoteTag,
   Series,
   Settings,
   SimilarSeries,
@@ -83,6 +86,25 @@ export const api = {
 
   scanLibrary: () => apiFetch<{ job_id: number }>('/api/library/scan', { method: 'POST' }),
 
+  getRemoteCovers: (seriesId: number, q = '') =>
+    apiFetch<{ query: string; candidates: RemoteCoverCandidate[] }>(
+      `/api/series/${seriesId}/remote-covers${q ? `?q=${encodeURIComponent(q)}` : ''}`
+    ),
+
+  fetchSeriesCovers: (
+    seriesId: number,
+    body?: { query?: string; provider?: string; remote_id?: string; cover_url?: string; background?: boolean }
+  ) =>
+    apiFetch<CoverFetchResult>(`/api/series/${seriesId}/fetch-covers`, {
+      method: 'POST',
+      body: JSON.stringify(body || {}),
+    }),
+
+  resetSeriesCovers: (seriesId: number) =>
+    apiFetch<{ ok: boolean; removed: number }>(`/api/series/${seriesId}/cover`, { method: 'DELETE' }),
+
+  fetchAllCovers: () => apiFetch<{ queued: number }>('/api/covers/fetch-all', { method: 'POST' }),
+
   getTranslation: (chapterId: number, pageIndex: number) =>
     apiFetch<PageTranslationResponse>(`/api/translate/chapters/${chapterId}/pages/${pageIndex}`),
 
@@ -106,8 +128,35 @@ export const api = {
 
   listSources: () => apiFetch<{ sources: RemoteSource[] }>('/api/sources'),
 
-  searchSource: (sourceId: string, q = '') =>
-    apiFetch<{ items: RemoteSeries[] }>(`/api/sources/${sourceId}/search?q=${encodeURIComponent(q)}`),
+  getSourceTags: (sourceId: string) => apiFetch<{ tags: RemoteTag[] }>(`/api/sources/${sourceId}/tags`),
+
+  searchSource: (
+    sourceId: string,
+    params:
+      | string
+      | {
+          q?: string
+          tags?: string[]
+          exclude_tags?: string[]
+          ratings?: string[]
+          status?: string
+          sort?: string
+          limit?: number
+          offset?: number
+        } = ''
+  ) => {
+    const opts = typeof params === 'string' ? { q: params } : params
+    const sp = new URLSearchParams()
+    if (opts.q) sp.set('q', opts.q)
+    if (opts.tags?.length) sp.set('tags', opts.tags.join(','))
+    if (opts.exclude_tags?.length) sp.set('exclude_tags', opts.exclude_tags.join(','))
+    if (opts.ratings?.length) sp.set('ratings', opts.ratings.join(','))
+    if (opts.status) sp.set('status', opts.status)
+    if (opts.sort) sp.set('sort', opts.sort)
+    if (opts.limit) sp.set('limit', String(opts.limit))
+    if (opts.offset) sp.set('offset', String(opts.offset))
+    return apiFetch<{ items: RemoteSeries[] }>(`/api/sources/${sourceId}/search?${sp.toString()}`)
+  },
 
   listTracked: () => apiFetch<{ items: TrackedSource[] }>('/api/sources/tracked/list'),
 
@@ -147,5 +196,10 @@ export const api = {
     }),
 }
 
-export const coverUrl = (seriesId: number) => `/api/series/${seriesId}/cover`
+export const coverUrl = (seriesId: number, v?: number) =>
+  v ? `/api/series/${seriesId}/cover?v=${Math.floor(v)}` : `/api/series/${seriesId}/cover`
+export const chapterCoverUrl = (chapterId: number, v?: number) =>
+  v ? `/api/chapters/${chapterId}/cover?v=${Math.floor(v)}` : `/api/chapters/${chapterId}/cover`
 export const pageUrl = (chapterId: number, pageIndex: number) => `/api/chapters/${chapterId}/pages/${pageIndex}`
+export const proxyImageUrl = (url: string) =>
+  url ? `/api/proxy/image?url=${encodeURIComponent(url)}` : ''

@@ -84,6 +84,15 @@ class BubbleDetector:
         self._session: Any = None
         self._input_name: str = ""
         self._loaded_key: tuple[str, str] | None = None
+        self._last_used: float = 0.0
+
+    def unload_if_idle(self, idle_seconds: float = 300.0) -> bool:
+        with self._lock:
+            if self._session is not None and (time.time() - self._last_used) >= idle_seconds:
+                self._session = None
+                self._loaded_key = None
+                return True
+        return False
 
     def _download(self, repo: str, filename: str, dest: Path) -> Path:
         if dest.exists() and dest.stat().st_size > 1000:
@@ -135,14 +144,16 @@ class BubbleDetector:
         arr = np.asarray(resized, dtype=np.float32) / 255.0
         arr = np.transpose(arr, (2, 0, 1))[None, ...]  # [1, 3, 640, 640]
 
-        inputs = {self._input_name: arr}
-        # Some RT-DETR ONNX exports take a second input orig_target_sizes
-        for inp in self._session.get_inputs()[1:]:
-            if "size" in inp.name.lower():
-                inputs[inp.name] = np.array([[640, 640]], dtype=np.int64)
+        with self._lock:
+            self._last_used = time.time()
+            inputs = {self._input_name: arr}
+            # Some RT-DETR ONNX exports take a second input orig_target_sizes
+            for inp in self._session.get_inputs()[1:]:
+                if "size" in inp.name.lower():
+                    inputs[inp.name] = np.array([[640, 640]], dtype=np.int64)
 
-        outputs = self._session.run(None, inputs)
-        out_names = [o.name.lower() for o in self._session.get_outputs()]
+            outputs = self._session.run(None, inputs)
+            out_names = [o.name.lower() for o in self._session.get_outputs()]
 
         raw_boxes: list[dict[str, Any]] = []
         id2label = {0: "bubble", 1: "text_bubble", 2: "text_free"}

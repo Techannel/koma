@@ -168,6 +168,29 @@ def ensure_cover_thumb(series_id: int, chapter_path: str, mtime: float = 0.0) ->
         return None
 
 
+def ensure_chapter_cover_thumb(chapter_id: int, chapter_path: str, mtime: float = 0.0) -> Path | None:
+    """Return autofetched volume cover if present, else generate/serve cached page-0 thumbnail."""
+    custom_path = bootstrap.thumbs_dir / f"chapter_{chapter_id}.webp"
+    if custom_path.exists() and custom_path.stat().st_size > 100:
+        return custom_path
+    local_path = bootstrap.thumbs_dir / f"chapter_{chapter_id}_local.webp"
+    if local_path.exists() and local_path.stat().st_size > 100:
+        return local_path
+    try:
+        data, _ = read_page_bytes(chapter_path, 0, mtime)
+        with Image.open(io.BytesIO(data)) as im:
+            im = ImageOps.exif_transpose(im)
+            if im.mode not in ("RGB", "RGBA"):
+                im = im.convert("RGB")
+            im.thumbnail((360, 540), Image.Resampling.LANCZOS)
+            tmp = local_path.with_suffix(".webp.tmp")
+            im.save(tmp, format="WEBP", quality=80, method=4)
+            os.replace(tmp, local_path)
+        return local_path
+    except Exception:
+        return None
+
+
 def scan_libraries(job_id: int | None = None) -> dict[str, Any]:
     """Zero-BS folder = series scanner. Never splits series; cleans removed entries cleanly."""
     settings = db.get_settings()

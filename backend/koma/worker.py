@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+import gc
 import json
 import threading
 import time
 
+from .covers import autofetch_series_covers
 from .db import db
 from .downloader import check_tracked_updates, download_remote_chapter
 from .library import scan_libraries
@@ -20,9 +22,9 @@ class BackgroundWorker:
 
     def start(self) -> None:
         self._stop.clear()
-        # Separate lanes so downloads/scans never block behind a long chapter translation job
+        # Separate lanes so downloads/scans/covers never block behind a long chapter translation job
         lanes = [
-            ("koma-io-worker", ("scan", "download")),
+            ("koma-io-worker", ("scan", "download", "fetch_covers")),
             ("koma-ml-worker", ("tag", "translate_page", "translate_chapter", "translate_series")),
         ]
         for name, kinds in lanes:
@@ -65,6 +67,15 @@ class BackgroundWorker:
             try:
                 if kind == "scan":
                     scan_libraries(job_id=jid)
+                elif kind == "fetch_covers":
+                    autofetch_series_covers(
+                        int(job["target_id"]),
+                        query=payload.get("query"),
+                        provider=payload.get("provider"),
+                        remote_id=payload.get("remote_id"),
+                        cover_url=payload.get("cover_url"),
+                        job_id=jid,
+                    )
                 elif kind == "tag":
                     tagger.tag_series(int(job["target_id"]), job_id=jid)
                 elif kind == "download":
@@ -142,6 +153,12 @@ class BackgroundWorker:
                     except Exception:
                         pass
                 last_source_check = now
+
+            # Free idle ONNX sessions after 5 minutes to keep RAM low on small servers
+            freed_t = tagger.unload_if_idle(300.0)
+            freed_d = translator.detector.unload_if_idle(300.0)
+            if freed_t or freed_d:
+                gc.collect()
 
             self._stop.wait(30.0)
 

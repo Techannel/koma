@@ -31,6 +31,15 @@ class OnnxTagger:
         self._input_size: int = 448
         self._tags: list[tuple[str, str]] = []  # (name, category)
         self._loaded_key: tuple[str, str, str] | None = None
+        self._last_used: float = 0.0
+
+    def unload_if_idle(self, idle_seconds: float = 300.0) -> bool:
+        with self._lock:
+            if self._session is not None and (time.time() - self._last_used) >= idle_seconds:
+                self._session = None
+                self._loaded_key = None
+                return True
+        return False
 
     def _download_hf_file(self, repo: str, filename: str, dest: Path) -> Path:
         if dest.exists() and dest.stat().st_size > 1000:
@@ -127,7 +136,9 @@ class OnnxTagger:
     def predict_image(self, img_bytes: bytes, settings: dict[str, Any], job_id: int | None = None) -> tuple[dict[str, float], dict[str, tuple[float, str]]]:
         self._ensure_loaded(settings, job_id=job_id)
         x = self._preprocess(img_bytes)
-        out = self._session.run(None, {self._input_name: x})[0][0]
+        with self._lock:
+            self._last_used = time.time()
+            out = self._session.run(None, {self._input_name: x})[0][0]
         ratings: dict[str, float] = {}
         tags: dict[str, tuple[float, str]] = {}
         for idx, score in enumerate(out):

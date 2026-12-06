@@ -39,12 +39,27 @@ class MangaSource(ABC):
     base_url: str = ""
 
     @abstractmethod
-    def search(self, query: str, limit: int = 24, offset: int = 0) -> list[RemoteSeries]:
+    def search(
+        self,
+        query: str,
+        limit: int = 24,
+        offset: int = 0,
+        *,
+        included_tags: list[str] | None = None,
+        excluded_tags: list[str] | None = None,
+        content_ratings: list[str] | None = None,
+        status: str | None = None,
+        sort: str | None = None,
+    ) -> list[RemoteSeries]:
         ...
 
     @abstractmethod
     def get_popular(self, limit: int = 24, offset: int = 0) -> list[RemoteSeries]:
         ...
+
+    def get_tags(self) -> list[dict[str, str]]:
+        """Optional list of filterable tags: [{id, name, group}]."""
+        return []
 
     @abstractmethod
     def get_series(self, remote_id: str) -> RemoteSeries:

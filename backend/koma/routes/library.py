@@ -2,14 +2,18 @@ from __future__ import annotations
 
 import time
 from typing import Any
+from urllib.parse import urlparse
 
+import httpx
 from fastapi import APIRouter, HTTPException, Query, Response
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
 from ..config import bootstrap
+from ..covers import autofetch_series_covers, reset_series_covers, search_cover_candidates
 from ..db import db
 from ..library import (
+    ensure_chapter_cover_thumb,
     ensure_cover_thumb,
     get_chapter_pages,
     get_page_dimensions,
@@ -18,6 +22,14 @@ from ..library import (
 from ..tagger import find_similar_series
 
 router = APIRouter(prefix="/api", tags=["library"])
+
+
+class CoverFetchRequest(BaseModel):
+    query: str | None = None
+    provider: str | None = None
+    remote_id: str | None = None
+    cover_url: str | None = None
+    background: bool = False
 
 
 class SeriesPatch(BaseModel):
@@ -197,6 +209,110 @@ def get_series_cover(series_id: int):
     if not built:
         raise HTTPException(404, "Could not generate cover")
     return FileResponse(built, media_type="image/webp", headers={"Cache-Control": "public, max-age=86400"})
+
+
+@router.get("/chapters/{chapter_id}/cover")
+def get_chapter_cover(chapter_id: int):
+    custom = bootstrap.thumbs_dir / f"chapter_{chapter_id}.webp"
+    if custom.exists() and custom.stat().st_size > 100:
+        return FileResponse(custom, media_type="image/webp", headers={"Cache-Control": "public, max-age=86400"})
+    with db.connect() as conn:
+        row = conn.execute("SELECT path, mtime FROM chapters WHERE id = ?", (chapter_id,)).fetchone()
+    if not row:
+        raise HTTPException(404, "Chapter not found")
+    built = ensure_chapter_cover_thumb(chapter_id, row["path"], float(row["mtime"]))
+    if not built:
+        raise HTTPException(404, "Could not generate chapter cover")
+    return FileResponse(built, media_type="image/webp", headers={"Cache-Control": "public, max-age=86400"})
+
+
+@router.get("/series/{series_id}/remote-covers")
+def get_remote_covers(series_id: int, q: str = "") -> dict[str, Any]:
+    with db.connect() as conn:
+        row = conn.execute("SELECT title FROM series WHERE id = ?", (series_id,)).fetchone()
+        if not row:
+            raise HTTPException(404, "Series not found")
+    query = q.strip() or str(row["title"])
+    try:
+        candidates = search_cover_candidates(query, include_volumes_for_top=True)
+        return {"query": query, "candidates": candidates}
+    except Exception as exc:
+        raise HTTPException(502, f"Cover lookup failed: {exc}")
+
+
+@router.post("/series/{series_id}/fetch-covers")
+def fetch_series_covers(series_id: int, body: CoverFetchRequest | None = None) -> dict[str, Any]:
+    req = body or CoverFetchRequest()
+    with db.connect() as conn:
+        row = conn.execute("SELECT title FROM series WHERE id = ?", (series_id,)).fetchone()
+        if not row:
+            raise HTTPException(404, "Series not found")
+    if req.background:
+        jid = db.enqueue_job(
+            "fetch_covers",
+            target_id=series_id,
+            payload=req.model_dump(exclude_none=True),
+            message=f"Fetch covers: {row['title']}",
+        )
+        return {"job_id": jid, "queued": True}
+    try:
+        return autofetch_series_covers(
+            series_id,
+            query=req.query,
+            provider=req.provider,
+            remote_id=req.remote_id,
+            cover_url=req.cover_url,
+        )
+    except Exception as exc:
+        raise HTTPException(502, f"Cover fetch failed: {exc}")
+
+
+@router.delete("/series/{series_id}/cover")
+def delete_series_cover(series_id: int) -> dict[str, Any]:
+    return reset_series_covers(series_id)
+
+
+@router.post("/covers/fetch-all")
+def enqueue_fetch_all_covers() -> dict[str, Any]:
+    with db.connect() as conn:
+        rows = list(conn.execute("SELECT id, title FROM series WHERE chapter_count > 0 ORDER BY sort_title"))
+    jids = [
+        db.enqueue_job("fetch_covers", target_id=int(r["id"]), message=f"Fetch covers: {r['title']}")
+        for r in rows
+    ]
+    return {"queued": len(jids), "job_ids": jids}
+
+
+_PROXY_ALLOWED_HOSTS = {
+    "uploads.mangadex.org",
+    "mangadex.org",
+    "s4.anilist.co",
+    "cdn.myanimelist.net",
+}
+
+
+@router.get("/proxy/image")
+def proxy_remote_image(url: str = Query(..., min_length=8)):
+    """Safe allowlisted image proxy to avoid browser hotlink/Referer blocks on manga cover CDNs."""
+    parsed = urlparse(url)
+    if parsed.scheme not in ("http", "https") or (parsed.hostname or "").lower() not in _PROXY_ALLOWED_HOSTS:
+        raise HTTPException(400, "Image host not allowed")
+    headers = {"User-Agent": "Koma/0.1 (self-hosted manga reader)"}
+    if (parsed.hostname or "").lower().endswith("mangadex.org"):
+        headers["Referer"] = "https://mangadex.org/"
+    try:
+        r = httpx.get(url, headers=headers, timeout=15.0, follow_redirects=True)
+        r.raise_for_status()
+    except Exception as exc:
+        raise HTTPException(502, f"Upstream image error: {exc}")
+    ctype = r.headers.get("content-type", "image/jpeg").split(";")[0].strip()
+    if not ctype.startswith("image/"):
+        raise HTTPException(502, "Upstream did not return an image")
+    return Response(
+        content=r.content,
+        media_type=ctype,
+        headers={"Cache-Control": "public, max-age=86400"},
+    )
 
 
 @router.get("/chapters/{chapter_id}")

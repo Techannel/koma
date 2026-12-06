@@ -3,6 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom'
 import {
   BookOpen,
   Filter,
+  ImageDown,
   Languages,
   Play,
   Search,
@@ -47,6 +48,7 @@ export function LibraryPage() {
   const [showTags, setShowTags] = useState(false)
   const [tagFilter, setTagFilter] = useState('')
   const [taggingAll, setTaggingAll] = useState(false)
+  const [fetchingAllCovers, setFetchingAllCovers] = useState(false)
 
   useEffect(() => {
     const sp = new URLSearchParams()
@@ -103,6 +105,15 @@ export function LibraryPage() {
     }
   }
 
+  const onFetchAllCovers = async () => {
+    setFetchingAllCovers(true)
+    try {
+      await api.fetchAllCovers()
+    } finally {
+      setTimeout(() => setFetchingAllCovers(false), 1200)
+    }
+  }
+
   const untaggedCount = useMemo(() => series.filter((s) => !s.tagged_at).length, [series])
 
   return (
@@ -126,7 +137,7 @@ export function LibraryPage() {
                   className="group relative flex w-[270px] shrink-0 overflow-hidden rounded-2xl border border-white/[0.08] bg-ink-850 p-3 transition hover:border-hanko-500/40 hover:bg-ink-800"
                 >
                   <img
-                    src={coverUrl(s.id)}
+                    src={coverUrl(s.id, s.updated_at)}
                     alt={s.title}
                     loading="lazy"
                     className="h-24 w-16 shrink-0 rounded-lg object-cover shadow-md transition duration-300 group-hover:scale-105"
@@ -223,6 +234,18 @@ export function LibraryPage() {
             >
               <Sparkles className={`h-4 w-4 ${taggingAll ? 'animate-spin' : ''}`} />
               <span>{taggingAll ? 'Queued!' : `Auto-Tag ${untaggedCount}`}</span>
+            </button>
+          ) : null}
+
+          {series.length > 0 ? (
+            <button
+              onClick={onFetchAllCovers}
+              disabled={fetchingAllCovers}
+              title="Auto-fetch official series & volume covers in the background"
+              className="flex items-center gap-2 rounded-xl border border-white/[0.09] bg-ink-850 px-3.5 py-2.5 text-sm font-medium text-paper-200 transition hover:border-hanko-500/40 hover:text-white disabled:opacity-60"
+            >
+              <ImageDown className={`h-4 w-4 text-hanko-400 ${fetchingAllCovers ? 'animate-pulse' : ''}`} />
+              <span>{fetchingAllCovers ? 'Queued!' : 'Fetch Covers'}</span>
             </button>
           ) : null}
         </div>
@@ -359,7 +382,7 @@ export function LibraryPage() {
               >
                 <div className="relative aspect-[2/3] w-full overflow-hidden bg-ink-900">
                   <img
-                    src={coverUrl(s.id)}
+                    src={coverUrl(s.id, s.updated_at)}
                     alt={s.title}
                     loading="lazy"
                     className="h-full w-full object-cover transition duration-500 group-hover:scale-[1.04]"

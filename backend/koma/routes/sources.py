@@ -27,14 +27,52 @@ def get_sources() -> dict[str, Any]:
     return {"sources": list_sources()}
 
 
-@router.get("/{source_id}/search")
-def search_source(source_id: str, q: str = "", limit: int = 24, offset: int = 0) -> dict[str, Any]:
+@router.get("/{source_id}/tags")
+def get_source_tags(source_id: str) -> dict[str, Any]:
     try:
         src = get_source(source_id)
     except KeyError as e:
         raise HTTPException(404, str(e))
     try:
-        items = src.search(q, limit=limit, offset=offset) if q.strip() else src.get_popular(limit=limit, offset=offset)
+        return {"tags": src.get_tags()}
+    except Exception as exc:
+        raise HTTPException(502, f"Source error: {exc}")
+
+
+@router.get("/{source_id}/search")
+def search_source(
+    source_id: str,
+    q: str = "",
+    tags: str = "",
+    exclude_tags: str = "",
+    ratings: str = "",
+    status: str = "",
+    sort: str = "",
+    limit: int = 24,
+    offset: int = 0,
+) -> dict[str, Any]:
+    try:
+        src = get_source(source_id)
+    except KeyError as e:
+        raise HTTPException(404, str(e))
+    inc = [t.strip() for t in tags.split(",") if t.strip()]
+    exc = [t.strip() for t in exclude_tags.split(",") if t.strip()]
+    rat = [r.strip() for r in ratings.split(",") if r.strip()]
+    try:
+        has_filters = bool(q.strip() or inc or exc or rat or status.strip() or sort.strip())
+        if has_filters:
+            items = src.search(
+                q,
+                limit=limit,
+                offset=offset,
+                included_tags=inc or None,
+                excluded_tags=exc or None,
+                content_ratings=rat or None,
+                status=status.strip() or None,
+                sort=sort.strip() or None,
+            )
+        else:
+            items = src.get_popular(limit=limit, offset=offset)
         return {"items": [asdict(x) for x in items]}
     except Exception as exc:
         raise HTTPException(502, f"Source error: {exc}")
