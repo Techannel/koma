@@ -100,6 +100,13 @@ def extract_volume_key(
     if chapter_num is not None or re.search(r"(?:\bch(?:apter)?\.?\s*|\bep\.?\s*|第\s*\d+\s*話)", stem, re.I):
         return None
 
+    # Explicit Japanese/digital parenthesized volume number: "Title(3)" or "Title（3）"
+    m_paren = re.search(r"[(\（]0*(\d{1,3}(?:\.\d+)?)[)\）]", stem)
+    if m_paren:
+        val = float(m_paren.group(1))
+        if 0 < val <= 200:
+            return format_vol_key(val)
+
     # Common volume-named archive pattern: "Series Name 01.cbz", "いとこのお姉ちゃんに甘えちゃう？ 1.cbz"
     cleaned = _BRACKET_RE.sub(" ", stem).strip()
     m_tail = re.search(r"(?:^|[\s_\-#第])0*(\d{1,3}(?:\.\d+)?)\s*$", cleaned)

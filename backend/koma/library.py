@@ -2,12 +2,15 @@ from __future__ import annotations
 
 import io
 import os
+import posixpath
 import re
 import time
+import xml.etree.ElementTree as ET
 import zipfile
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
+from urllib.parse import unquote
 
 from PIL import Image, ImageOps
 
@@ -15,7 +18,7 @@ from .config import bootstrap
 from .db import db
 
 IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".webp", ".avif", ".gif", ".bmp"}
-ARCHIVE_EXTS = {".cbz", ".zip"}
+ARCHIVE_EXTS = {".cbz", ".zip", ".epub"}
 
 _NAT_RE = re.compile(r"(\d+)")
 
@@ -61,6 +64,111 @@ def clean_chapter_title(filename: str, series_title: str) -> str:
     return stem
 
 
+_EPUB_IMG_RE = re.compile(
+    r"""(?:src|xlink:href|href)\s*=\s*["']([^"']+\.(?:jpe?g|png|webp|avif|gif|bmp))["']""",
+    re.I,
+)
+
+
+def _list_epub_pages(zf: zipfile.ZipFile) -> list[str]:
+    """Extract ordered page images from fixed-layout manga EPUB via OPF spine."""
+    names_set = set(zf.namelist())
+    ordered: list[str] = []
+    seen: set[str] = set()
+
+    def _add(rel_path: str) -> None:
+        norm = posixpath.normpath(unquote(rel_path)).lstrip("/")
+        if norm in names_set and norm not in seen and Path(norm).suffix.lower() in IMAGE_EXTS:
+            seen.add(norm)
+            ordered.append(norm)
+
+    try:
+        opf_path = ""
+        if "META-INF/container.xml" in names_set:
+            cxml = ET.fromstring(zf.read("META-INF/container.xml"))
+            for el in cxml.iter():
+                if el.tag.endswith("rootfile") and el.attrib.get("full-path"):
+                    opf_path = el.attrib["full-path"]
+                    break
+        if not opf_path:
+            opf_path = next((n for n in names_set if n.lower().endswith(".opf")), "")
+
+        if opf_path and opf_path in names_set:
+            opf_dir = posixpath.dirname(opf_path)
+            opf = ET.fromstring(zf.read(opf_path))
+            manifest: dict[str, tuple[str, str]] = {}
+            cover_href: str | None = None
+            cover_meta_id: str | None = None
+
+            for el in opf.iter():
+                tag = el.tag.rsplit("}", 1)[-1]
+                if tag == "meta" and el.attrib.get("name") == "cover" and el.attrib.get("content"):
+                    cover_meta_id = el.attrib["content"]
+                elif tag == "item":
+                    iid = el.attrib.get("id", "")
+                    href = el.attrib.get("href", "")
+                    mtype = el.attrib.get("media-type", "")
+                    props = el.attrib.get("properties", "")
+                    if iid and href:
+                        full = posixpath.join(opf_dir, href) if opf_dir else href
+                        manifest[iid] = (full, mtype)
+                        if "cover-image" in props:
+                            cover_href = full
+
+            if not cover_href and cover_meta_id and cover_meta_id in manifest:
+                cover_href = manifest[cover_meta_id][0]
+
+            spine_imgs: list[str] = []
+            for el in opf.iter():
+                if el.tag.rsplit("}", 1)[-1] == "itemref":
+                    idref = el.attrib.get("idref", "")
+                    entry = manifest.get(idref)
+                    if not entry:
+                        continue
+                    item_path, mtype = entry
+                    norm_item = posixpath.normpath(unquote(item_path)).lstrip("/")
+                    if norm_item not in names_set:
+                        continue
+                    if mtype.startswith("image/") or Path(norm_item).suffix.lower() in IMAGE_EXTS:
+                        spine_imgs.append(norm_item)
+                    else:
+                        try:
+                            xhtml = zf.read(norm_item).decode("utf-8", errors="ignore")
+                            xdir = posixpath.dirname(norm_item)
+                            for m in _EPUB_IMG_RE.finditer(xhtml):
+                                img_ref = m.group(1)
+                                resolved = posixpath.join(xdir, img_ref) if xdir else img_ref
+                                spine_imgs.append(resolved)
+                        except Exception:
+                            pass
+
+            if cover_href:
+                norm_cov = posixpath.normpath(unquote(cover_href)).lstrip("/")
+                if norm_cov in names_set and norm_cov not in {
+                    posixpath.normpath(unquote(s)).lstrip("/") for s in spine_imgs[:2]
+                }:
+                    _add(norm_cov)
+            for s in spine_imgs:
+                _add(s)
+    except Exception:
+        pass
+
+    if ordered:
+        return ordered
+
+    # Fallback: all images inside EPUB sorted naturally
+    imgs = [
+        n
+        for n in names_set
+        if not n.endswith("/")
+        and not Path(n).name.startswith(".")
+        and "__MACOSX" not in n
+        and Path(n).suffix.lower() in IMAGE_EXTS
+    ]
+    imgs.sort(key=natural_sort_key)
+    return imgs
+
+
 def _list_archive_pages(archive_path: str, mtime: float) -> list[str]:
     return list(_list_archive_pages_cached(archive_path, mtime))
 
@@ -77,6 +185,8 @@ def _list_archive_pages_cached(archive_path: str, mtime: float) -> tuple[str, ..
         imgs.sort(key=natural_sort_key)
         return tuple(imgs)
     with zipfile.ZipFile(p, "r") as zf:
+        if p.suffix.lower() == ".epub":
+            return tuple(_list_epub_pages(zf))
         imgs = [
             n
             for n in zf.namelist()
