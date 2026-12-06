@@ -8,6 +8,8 @@ export function SettingsPage() {
   const [dirsText, setDirsText] = useState('')
   const [saved, setSaved] = useState(false)
   const [testRes, setTestRes] = useState<{ ok: boolean; msg: string } | null>(null)
+  const [retaggingAll, setRetaggingAll] = useState(false)
+  const [retagMsg, setRetagMsg] = useState('')
 
   useEffect(() => {
     api.getSettings().then((s) => {
@@ -40,6 +42,19 @@ export function SettingsPage() {
       setTestRes({ ok: true, msg: `Connected! Models: ${(r.models || []).join(', ') || 'OK'}` })
     } else {
       setTestRes({ ok: false, msg: r.error || 'Connection failed' })
+    }
+  }
+
+  const onRetagAll = async () => {
+    setRetaggingAll(true)
+    setRetagMsg('')
+    try {
+      const r = await api.tagAll(false)
+      setRetagMsg(`Queued ${r.queued} series for full ONNX re-tagging — watch progress in Jobs!`)
+    } catch (e) {
+      setRetagMsg(e instanceof Error ? e.message : 'Failed to queue re-tag')
+    } finally {
+      setRetaggingAll(false)
     }
   }
 
@@ -238,6 +253,18 @@ export function SettingsPage() {
               <label htmlFor="auto-tag" className="text-xs text-paper-200">
                 Auto-tag new series after library scan
               </label>
+            </div>
+            <div className="flex flex-wrap items-center gap-3 sm:col-span-2 pt-2">
+              <button
+                type="button"
+                onClick={onRetagAll}
+                disabled={retaggingAll}
+                className="flex items-center gap-2 rounded-xl border border-amber-400/35 bg-amber-400/10 px-4 py-2 text-xs font-semibold text-amber-200 transition hover:bg-amber-400/20 disabled:opacity-50"
+              >
+                <Sparkles className={`h-3.5 w-3.5 ${retaggingAll ? 'animate-spin' : ''}`} />
+                {retaggingAll ? 'Queueing...' : 'Re-Tag Entire Library (ONNX)'}
+              </button>
+              {retagMsg ? <span className="text-xs text-emerald-300">{retagMsg}</span> : null}
             </div>
           </div>
         </section>
