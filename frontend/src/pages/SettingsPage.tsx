@@ -205,6 +205,20 @@ export function SettingsPage() {
             </div>
             <div>
               <label className="mb-1.5 block text-xs font-medium text-paper-400">
+                Sample Pages per Series (spread across all volumes, 1–40)
+              </label>
+              <input
+                type="number"
+                step="1"
+                min="1"
+                max="40"
+                value={cfg.tagger_sample_pages}
+                onChange={(e) => setCfg({ ...cfg, tagger_sample_pages: Number(e.target.value) })}
+                className="w-full rounded-xl border border-white/10 bg-ink-950 px-3.5 py-2.5 font-mono text-xs text-paper-100 focus:border-hanko-500/60 focus:outline-none"
+              />
+            </div>
+            <div>
+              <label className="mb-1.5 block text-xs font-medium text-paper-400">
                 Bubble Detector ONNX Repo
               </label>
               <input

@@ -60,7 +60,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "tagger_model_path": "",
     "tagger_tags_path": "",
     "tagger_threshold": 0.35,
-    "tagger_sample_pages": 6,
+    "tagger_sample_pages": 12,
     # ONNX Speech Bubble Detector (RT-DETR compatible)
     "bubble_detector_enabled": True,
     "bubble_detector_repo": "ogkalu/comic-text-and-bubble-detector",

@@ -158,7 +158,7 @@ class OnnxTagger:
             raise RuntimeError("ONNX tagger is disabled in Settings")
 
         threshold = float(settings.get("tagger_threshold", 0.35))
-        sample_pages = max(1, min(20, int(settings.get("tagger_sample_pages", 6))))
+        sample_pages = max(1, min(40, int(settings.get("tagger_sample_pages", 12))))
 
         if job_id:
             db.update_job(job_id, status="running", progress=0.05, message="Loading ONNX tagger...")
@@ -179,27 +179,74 @@ class OnnxTagger:
         if not chapters:
             raise RuntimeError("Series has no chapters")
 
-        # Build representative page sample: cover + evenly spaced pages across first/middle chapters
-        targets: list[tuple[str, float, int]] = []
-        first = chapters[0]
-        fc = int(first["page_count"]) or len(get_chapter_pages(first["path"], float(first["mtime"])))
-        if fc > 0:
-            targets.append((first["path"], float(first["mtime"]), 0))
-            step_pages = min(sample_pages - 1, max(0, fc - 1))
-            if step_pages > 0:
-                idxs = sorted(
-                    {
-                        max(1, min(fc - 1, int(round((k + 1) * fc / (step_pages + 1)))))
-                        for k in range(step_pages)
-                    }
-                )
-                for pi in idxs:
-                    targets.append((first["path"], float(first["mtime"]), pi))
+        # Build stratified multi-volume sample spanning Volume 1 -> Last Volume
+        # so later-volume developments & explicit/ecchi scenes are caught too.
+        valid_chapters: list[tuple[str, float, int]] = []
+        for ch in chapters:
+            cpath = ch["path"]
+            cmtime = float(ch["mtime"])
+            pc = int(ch["page_count"]) or len(get_chapter_pages(cpath, cmtime))
+            if pc > 0:
+                valid_chapters.append((cpath, cmtime, pc))
 
-        # Also sample 1 cover from a later volume if multi-volume
-        if len(chapters) >= 3 and len(targets) < sample_pages + 2:
-            mid = chapters[len(chapters) // 2]
-            targets.append((mid["path"], float(mid["mtime"]), 0))
+        if not valid_chapters:
+            raise RuntimeError("Series has no readable pages")
+
+        targets: list[tuple[str, float, int]] = []
+        seen_targets: set[tuple[str, int]] = set()
+
+        def _add_target(cpath: str, cmtime: float, pidx: int) -> None:
+            key = (cpath, pidx)
+            if key not in seen_targets:
+                seen_targets.add(key)
+                targets.append((cpath, cmtime, pidx))
+
+        # Always anchor with Volume 1 cover (page 0)
+        _add_target(valid_chapters[0][0], valid_chapters[0][1], 0)
+        remaining = max(0, sample_pages - 1)
+
+        if remaining > 0:
+            n_ch = len(valid_chapters)
+            # Pick up to min(n_ch, max(2, remaining // 2)) evenly spaced volumes across the entire series
+            if n_ch == 1:
+                chosen_vols = valid_chapters
+            else:
+                vol_slots = min(n_ch, max(2, min(remaining, max(2, (remaining + 1) // 2))))
+                if vol_slots >= n_ch:
+                    chosen_vols = valid_chapters
+                else:
+                    vol_idxs = sorted(
+                        {int(round(k * (n_ch - 1) / (vol_slots - 1))) for k in range(vol_slots)}
+                    )
+                    chosen_vols = [valid_chapters[vi] for vi in vol_idxs]
+
+            # Distribute remaining page budget evenly across all chosen volumes
+            n_vols = len(chosen_vols)
+            base_per_vol = remaining // n_vols
+            extra = remaining % n_vols
+
+            for vi, (cpath, cmtime, pc) in enumerate(chosen_vols):
+                quota = base_per_vol + (1 if vi < extra else 0)
+                if quota <= 0:
+                    continue
+                if pc <= 2:
+                    for pi in range(pc):
+                        if quota <= 0:
+                            break
+                        _add_target(cpath, cmtime, pi)
+                        quota -= 1
+                    continue
+                # Sample interior story pages (~15%..88%) to avoid blank title pages / colophons
+                start_p = 1 if pc <= 12 else max(2, int(pc * 0.14))
+                end_p = pc - 1 if pc <= 12 else max(start_p, int(pc * 0.88))
+                span = max(1, end_p - start_p)
+                if quota == 1:
+                    _add_target(cpath, cmtime, start_p + span // 2)
+                else:
+                    for k in range(quota):
+                        pi = start_p + int(round(k * span / max(1, quota - 1)))
+                        pi = max(0, min(pc - 1, pi))
+                        _add_target(cpath, cmtime, pi)
 
         rating_acc: dict[str, list[float]] = defaultdict(list)
         tag_scores: dict[str, list[float]] = defaultdict(list)
