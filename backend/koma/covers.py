@@ -5,6 +5,7 @@ import io
 import os
 import re
 import time
+import unicodedata
 from pathlib import Path
 from typing import Any
 
@@ -80,8 +81,9 @@ def extract_volume_key(
     if volume_num is not None:
         return format_vol_key(volume_num)
 
-    stem = Path(filename).stem
-    for text in (stem, chapter_title):
+    stem = unicodedata.normalize("NFKC", Path(filename).stem)
+    ctitle = unicodedata.normalize("NFKC", chapter_title or "")
+    for text in (stem, ctitle):
         if not text:
             continue
         # Explicit volume markers: Vol. 1, v02, Volume 3, 第1巻, 01巻, 1巻

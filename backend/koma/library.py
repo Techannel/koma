@@ -5,6 +5,7 @@ import os
 import posixpath
 import re
 import time
+import unicodedata
 import xml.etree.ElementTree as ET
 import zipfile
 from functools import lru_cache
@@ -24,19 +25,20 @@ _NAT_RE = re.compile(r"(\d+)")
 
 
 def natural_sort_key(text: str) -> str:
-    """Sortable string key with zero-padded numbers for SQLite ORDER BY."""
-    parts = _NAT_RE.split(text.lower())
+    """Sortable string key with NFKC normalization (handles full-width JP digits) and zero-padded numbers."""
+    norm = unicodedata.normalize("NFKC", text).lower()
+    parts = _NAT_RE.split(norm)
     out = []
     for p in parts:
         if p.isdigit():
-            out.append(p.zfill(10))
+            out.append(str(int(p)).zfill(10))
         else:
             out.append(p)
     return "".join(out)
 
 
 def parse_vol_ch(name: str) -> tuple[float | None, float | None]:
-    stem = Path(name).stem
+    stem = unicodedata.normalize("NFKC", Path(name).stem)
     vol: float | None = None
     ch: float | None = None
     mv = re.search(r"(?:\bvol\.?\s*|\bv)(\d+(?:\.\d+)?)", stem, re.I)
