@@ -1,0 +1,15 @@
+{
+  "name": "Koma — Manga & Webtoon Reader",
+  "short_name": "Koma",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#07070a",
+  "theme_color": "#07070a",
+  "icons": [
+    {
+      "src": "/koma-icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}

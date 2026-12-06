@@ -1,0 +1,14 @@
+services:
+  koma:
+    build: .
+    container_name: koma
+    restart: unless-stopped
+    ports:
+      - "5050:5050"
+    environment:
+      - KOMA_DATA_DIR=/data
+      - KOMA_LIBRARY_DIRS=/manga
+      - KOMA_DOWNLOAD_DIR=/manga
+    volumes:
+      - ./data:/data
+      - /path/to/your/manga:/manga

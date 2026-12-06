@@ -1,0 +1,18 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+
+# Frontend
+frontend/node_modules/
+frontend/dist/
+
+# Local runtime data & env
+data/
+.env
+*.db
+*.db-wal
+*.db-shm
+.DS_Store
