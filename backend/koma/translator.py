@@ -249,6 +249,8 @@ class MangaTranslator:
         if not idle_url:
             return
         for attempt in range(30):
+            if db.is_job_cancelled(job_id):
+                return
             try:
                 r = httpx.get(idle_url, timeout=3.0)
                 if r.status_code == 200:
@@ -265,7 +267,7 @@ class MangaTranslator:
                         db.update_job(job_id, message="Waiting for LLM server to be idle...")
             except Exception:
                 return
-            time.sleep(3.0)
+            time.sleep(2.0)
 
     def _resolve_model(self, api_base: str, api_key: str, configured_model: str) -> str:
         if configured_model and configured_model.lower() != "auto":
@@ -513,7 +515,12 @@ class MangaTranslator:
         }
 
     def translate_chapter(
-        self, chapter_id: int, target_lang: str | None = None, force: bool = False, job_id: int | None = None
+        self,
+        chapter_id: int,
+        target_lang: str | None = None,
+        force: bool = False,
+        job_id: int | None = None,
+        update_job_status: bool = True,
     ) -> dict[str, Any]:
         with db.connect() as conn:
             ch = conn.execute(
@@ -528,12 +535,10 @@ class MangaTranslator:
         translated = 0
         errors = 0
         for p in range(total):
-            # Allow job cancellation
-            if job_id:
-                with db.connect() as conn:
-                    st = conn.execute("SELECT status FROM jobs WHERE id = ?", (job_id,)).fetchone()
-                    if st and st["status"] == "cancelled":
-                        return {"chapter_id": chapter_id, "cancelled": True, "translated": translated}
+            # Allow job cancellation (including if row was deleted via Clear Completed)
+            if db.is_job_cancelled(job_id):
+                return {"chapter_id": chapter_id, "cancelled": True, "translated": translated}
+            if job_id and update_job_status:
                 db.update_job(
                     job_id,
                     status="running",
@@ -547,7 +552,7 @@ class MangaTranslator:
                 translated += 1
             except Exception:
                 errors += 1
-        if job_id:
+        if job_id and update_job_status and not db.is_job_cancelled(job_id):
             db.update_job(
                 job_id,
                 status="done",

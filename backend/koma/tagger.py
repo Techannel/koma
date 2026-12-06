@@ -253,6 +253,8 @@ class OnnxTagger:
         tag_cats: dict[str, str] = {}
 
         for i, (cpath, mtime, pidx) in enumerate(targets, 1):
+            if db.is_job_cancelled(job_id):
+                return {"series_id": series_id, "cancelled": True}
             if job_id:
                 db.update_job(
                     job_id,

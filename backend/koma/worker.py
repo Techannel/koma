@@ -22,10 +22,11 @@ class BackgroundWorker:
 
     def start(self) -> None:
         self._stop.clear()
-        # Separate lanes so downloads/scans/covers never block behind a long chapter translation job
+        # Separate lanes so scans/downloads, ONNX tagging, and AI translation never block each other
         lanes = [
             ("koma-io-worker", ("scan", "download", "fetch_covers")),
-            ("koma-ml-worker", ("tag", "translate_page", "translate_chapter", "translate_series")),
+            ("koma-tag-worker", ("tag",)),
+            ("koma-translate-worker", ("translate_page", "translate_chapter", "translate_series")),
         ]
         for name, kinds in lanes:
             t = threading.Thread(target=self._run_lane, args=(kinds,), name=name, daemon=True)
@@ -113,21 +114,24 @@ class BackgroundWorker:
                             )
                         ]
                     for i, cid in enumerate(ch_ids, 1):
-                        with db.connect() as conn:
-                            st = conn.execute("SELECT status FROM jobs WHERE id = ?", (jid,)).fetchone()
-                            if st and st["status"] == "cancelled":
-                                break
+                        if db.is_job_cancelled(jid):
+                            break
                         db.update_job(
                             jid,
                             progress=round((i - 1) / max(1, len(ch_ids)), 3),
                             message=f"Translating chapter {i}/{len(ch_ids)}...",
                         )
-                        translator.translate_chapter(
+                        res = translator.translate_chapter(
                             cid,
                             target_lang=payload.get("target_lang"),
                             force=bool(payload.get("force", False)),
+                            job_id=jid,
+                            update_job_status=False,
                         )
-                    db.update_job(jid, status="done", progress=1.0, message=f"Translated {len(ch_ids)} chapters")
+                        if res.get("cancelled"):
+                            break
+                    if not db.is_job_cancelled(jid):
+                        db.update_job(jid, status="done", progress=1.0, message=f"Translated {len(ch_ids)} chapters")
             except Exception as exc:
                 db.update_job(jid, status="failed", error=str(exc), message=f"Failed: {exc}")
 

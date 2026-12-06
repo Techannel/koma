@@ -234,5 +234,12 @@ class Database:
         with self.connect() as conn:
             conn.execute(f"UPDATE jobs SET {', '.join(fields)} WHERE id = ?", vals)
 
+    def is_job_cancelled(self, job_id: int | None) -> bool:
+        if not job_id:
+            return False
+        with self.connect() as conn:
+            row = conn.execute("SELECT status FROM jobs WHERE id = ?", (job_id,)).fetchone()
+            return (row is None) or (row["status"] == "cancelled")
+
 
 db = Database(bootstrap.db_path)
