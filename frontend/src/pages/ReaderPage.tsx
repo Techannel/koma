@@ -91,8 +91,13 @@ export function ReaderPage() {
   // Load chapter metadata & defaults
   useEffect(() => {
     let alive = true
+    if (saveTimer.current) window.clearTimeout(saveTimer.current)
+    setChapter(null)
+    setDims([])
+    setPageIdx(0)
     setTranslations({})
     setTranslatingPages({})
+    window.scrollTo({ top: 0, left: 0, behavior: 'auto' })
     Promise.all([api.getChapter(cid), api.getSettings()]).then(([data, settings]) => {
       if (!alive) return
       setChapter(data.chapter)
@@ -108,7 +113,9 @@ export function ReaderPage() {
           : Boolean(settings.default_cover_offset)
       )
       setTrimMargins(Boolean(data.series.trim_margins))
-      setPageIdx(Math.max(0, Math.min(data.pages.length - 1, data.chapter.read_page || 0)))
+      const resumePage = data.chapter.completed ? 0 : data.chapter.read_page || 0
+      setPageIdx(Math.max(0, Math.min(Math.max(0, data.pages.length - 1), resumePage)))
+      requestAnimationFrame(() => window.scrollTo({ top: 0, left: 0, behavior: 'auto' }))
 
       // Pre-fetch cached translations for already translated pages
       for (const p of data.translated_pages || []) {
