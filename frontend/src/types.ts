@@ -23,6 +23,7 @@ export interface Series {
   reader_mode: ReaderMode | null
   reading_direction: ReadingDirection | null
   cover_offset: boolean | null
+  trim_margins?: boolean
   auto_translate: boolean
   tagged_at: number | null
   added_at: number

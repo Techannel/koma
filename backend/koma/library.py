@@ -14,6 +14,7 @@ from typing import Any
 from urllib.parse import unquote
 
 from PIL import Image, ImageOps
+import numpy as np
 
 from .config import bootstrap
 from .db import db
@@ -230,6 +231,75 @@ def read_page_bytes(chapter_path: str, page_index: int, mtime: float = 0.0) -> t
         return (p / entry).read_bytes(), mime
     with zipfile.ZipFile(p, "r") as zf:
         return zf.read(entry), mime
+
+
+def trim_page_margins(data: bytes, mime: str) -> tuple[bytes, str]:
+    """Non-destructively trim uniform white/black outer margins from a manga page."""
+    try:
+        with Image.open(io.BytesIO(data)) as im:
+            im = ImageOps.exif_transpose(im)
+            w, h = im.size
+            if w < 100 or h < 100:
+                return data, mime
+
+            gray = np.asarray(im.convert("L"), dtype=np.int16)
+
+            def _scan_edge_1d(is_col: bool, from_start: bool) -> int:
+                axis_len = w if is_col else h
+                # Sample the outer 3px strip to get the edge's own background shade
+                if is_col:
+                    strip = gray[:, :3] if from_start else gray[:, -3:]
+                else:
+                    strip = gray[:3, :] if from_start else gray[-3:, :]
+                bg = float(np.median(strip))
+                # Only trim uniform near-white or near-black (or very flat solid) margins
+                if float(np.std(strip)) > 14.0:
+                    return 0 if from_start else axis_len
+                if not (bg >= 232.0 or bg <= 24.0):
+                    return 0 if from_start else axis_len
+
+                tol = 16
+                # Fraction of pixels per row/col that differ from edge bg
+                diff = np.abs(gray - bg) > tol
+                ratios = diff.mean(axis=0 if is_col else 1)
+
+                max_crop = int(axis_len * (0.45 if is_col else 0.30))
+                if from_start:
+                    idx = 0
+                    while idx < max_crop and ratios[idx] < 0.012:
+                        idx += 1
+                    return idx
+                else:
+                    idx = axis_len
+                    limit = axis_len - max_crop
+                    while idx > limit and ratios[idx - 1] < 0.012:
+                        idx -= 1
+                    return idx
+
+            left = _scan_edge_1d(True, True)
+            right = _scan_edge_1d(True, False)
+            top = _scan_edge_1d(False, True)
+            bottom = _scan_edge_1d(False, False)
+
+            pad = max(2, int(min(w, h) * 0.004))
+            left = max(0, left - pad) if left > 0 else 0
+            right = min(w, right + pad) if right < w else w
+            top = max(0, top - pad) if top > 0 else 0
+            bottom = min(h, bottom + pad) if bottom < h else h
+
+            nw, nh = right - left, bottom - top
+            # Skip re-encoding if barely anything was trimmed or crop is unsafe
+            if (nw >= w * 0.985 and nh >= h * 0.985) or nw < w * 0.35 or nh < h * 0.40:
+                return data, mime
+
+            cropped = im.crop((left, top, right, bottom))
+            if cropped.mode not in ("RGB", "RGBA"):
+                cropped = cropped.convert("RGB")
+            buf = io.BytesIO()
+            cropped.save(buf, format="WEBP", quality=90, method=4)
+            return buf.getvalue(), "image/webp"
+    except Exception:
+        return data, mime
 
 
 def get_page_dimensions(chapter_path: str, mtime: float = 0.0) -> list[dict[str, int]]:

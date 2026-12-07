@@ -5,6 +5,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Columns2,
+  Crop,
   Eye,
   EyeOff,
   Languages,
@@ -75,6 +76,7 @@ export function ReaderPage() {
   const [mode, setMode] = useState<ReaderMode>('double')
   const [dir, setDir] = useState<ReadingDirection>('rtl')
   const [coverOffset, setCoverOffset] = useState(true)
+  const [trimMargins, setTrimMargins] = useState(false)
   const [pageIdx, setPageIdx] = useState(0)
   const [hudVisible, setHudVisible] = useState(true)
 
@@ -105,6 +107,7 @@ export function ReaderPage() {
           ? Boolean(data.series.cover_offset)
           : Boolean(settings.default_cover_offset)
       )
+      setTrimMargins(Boolean(data.series.trim_margins))
       setPageIdx(Math.max(0, Math.min(data.pages.length - 1, data.chapter.read_page || 0)))
 
       // Pre-fetch cached translations for already translated pages
@@ -137,10 +140,10 @@ export function ReaderPage() {
       const p = pageIdx + offset
       if (p < dims.length) {
         const img = new Image()
-        img.src = pageUrl(cid, p)
+        img.src = pageUrl(cid, p, trimMargins)
       }
     }
-  }, [cid, chapter, dims.length, pageIdx])
+  }, [cid, chapter, dims.length, pageIdx, trimMargins])
 
   // Debounced progress persistence
   useEffect(() => {
@@ -244,6 +247,14 @@ export function ReaderPage() {
         setCoverOffset((v) => {
           persistPref({ cover_offset: !v })
           return !v
+        })
+      } else if (e.key.toLowerCase() === 'm') {
+        setTrimMargins((v) => {
+          const nv = !v
+          persistPref({ trim_margins: nv })
+          setStatusMsg(nv ? 'Auto-Trim Margins: ON' : 'Auto-Trim Margins: OFF')
+          setTimeout(() => setStatusMsg(''), 2000)
+          return nv
         })
       } else if (e.key.toLowerCase() === 't') {
         const anyCached = currentSpread.pages.some((p) => translations[p])
@@ -382,6 +393,25 @@ export function ReaderPage() {
               </button>
             )}
 
+            <button
+              title="Auto-Trim White/Black Margins (M)"
+              onClick={() => {
+                const nt = !trimMargins
+                setTrimMargins(nt)
+                persistPref({ trim_margins: nt })
+                setStatusMsg(nt ? 'Auto-Trim Margins: ON' : 'Auto-Trim Margins: OFF')
+                setTimeout(() => setStatusMsg(''), 2000)
+              }}
+              className={`flex items-center gap-1 rounded-xl border px-2.5 py-1.5 text-xs font-medium transition ${
+                trimMargins
+                  ? 'border-sky-400/40 bg-sky-500/15 text-sky-300'
+                  : 'border-white/10 bg-white/[0.05] text-paper-400 hover:text-paper-200'
+              }`}
+            >
+              <Crop className="h-3.5 w-3.5" />
+              <span>Trim</span>
+            </button>
+
             {/* AI Translation controls */}
             <button
               onClick={() => translateVisiblePages(false)}
@@ -447,7 +477,7 @@ export function ReaderPage() {
               onMouseEnter={() => setPageIdx(idx)}
             >
               <img
-                src={pageUrl(cid, idx)}
+                src={pageUrl(cid, idx, trimMargins)}
                 alt={`Page ${idx + 1}`}
                 loading="lazy"
                 className="block w-full h-auto"
@@ -495,11 +525,11 @@ export function ReaderPage() {
             }
           }}
         >
-          <div className="flex h-full max-h-screen items-center justify-center gap-0.5 px-1">
+          <div className={`flex h-full max-h-screen items-center justify-center px-1 ${trimMargins ? 'gap-0' : 'gap-0.5'}`}>
             {orderedPages.map((p) => (
               <div key={p} className="relative flex h-full items-center justify-center">
                 <img
-                  src={pageUrl(cid, p)}
+                  src={pageUrl(cid, p, trimMargins)}
                   alt={`Page ${p + 1}`}
                   className="max-h-screen w-auto max-w-full object-contain"
                 />

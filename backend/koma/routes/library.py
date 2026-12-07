@@ -18,6 +18,7 @@ from ..library import (
     get_chapter_pages,
     get_page_dimensions,
     read_page_bytes,
+    trim_page_margins,
 )
 from ..tagger import find_similar_series
 
@@ -41,6 +42,7 @@ class SeriesPatch(BaseModel):
     reader_mode: str | None = None
     reading_direction: str | None = None
     cover_offset: bool | None = None
+    trim_margins: bool | None = None
     auto_translate: bool | None = None
 
 
@@ -114,6 +116,7 @@ def list_series(
 
         s["tags"] = stags[:12]
         s["cover_offset"] = None if s["cover_offset"] is None else bool(s["cover_offset"])
+        s["trim_margins"] = bool(s.get("trim_margins"))
         s["auto_translate"] = bool(s.get("auto_translate"))
         out.append(s)
 
@@ -137,6 +140,7 @@ def get_series(series_id: int) -> dict[str, Any]:
             raise HTTPException(404, "Series not found")
         series = dict(srow)
         series["cover_offset"] = None if series["cover_offset"] is None else bool(series["cover_offset"])
+        series["trim_margins"] = bool(series.get("trim_margins"))
         series["auto_translate"] = bool(series.get("auto_translate"))
 
         chapters = [
@@ -181,6 +185,8 @@ def update_series(series_id: int, patch: SeriesPatch) -> dict[str, Any]:
         return get_series(series_id)
     if "cover_offset" in data and data["cover_offset"] is not None:
         data["cover_offset"] = 1 if data["cover_offset"] else 0
+    if "trim_margins" in data and data["trim_margins"] is not None:
+        data["trim_margins"] = 1 if data["trim_margins"] else 0
     if "auto_translate" in data and data["auto_translate"] is not None:
         data["auto_translate"] = 1 if data["auto_translate"] else 0
 
@@ -325,6 +331,7 @@ def get_chapter_meta(chapter_id: int) -> dict[str, Any]:
         srow = conn.execute("SELECT * FROM series WHERE id = ?", (ch["series_id"],)).fetchone()
         series = dict(srow) if srow else {}
         series["cover_offset"] = None if series.get("cover_offset") is None else bool(series["cover_offset"])
+        series["trim_margins"] = bool(series.get("trim_margins"))
 
         siblings = list(
             conn.execute(
@@ -358,7 +365,7 @@ def get_chapter_meta(chapter_id: int) -> dict[str, Any]:
 
 
 @router.get("/chapters/{chapter_id}/pages/{page_index}")
-def get_chapter_page(chapter_id: int, page_index: int):
+def get_chapter_page(chapter_id: int, page_index: int, trim: bool = False):
     with db.connect() as conn:
         ch = conn.execute("SELECT path, mtime FROM chapters WHERE id = ?", (chapter_id,)).fetchone()
     if not ch:
@@ -367,6 +374,8 @@ def get_chapter_page(chapter_id: int, page_index: int):
         data, mime = read_page_bytes(ch["path"], page_index, float(ch["mtime"]))
     except IndexError:
         raise HTTPException(404, "Page out of range")
+    if trim:
+        data, mime = trim_page_margins(data, mime)
     return Response(
         content=data,
         media_type=mime,

@@ -34,6 +34,7 @@ CREATE TABLE IF NOT EXISTS series (
     reader_mode TEXT DEFAULT NULL,
     reading_direction TEXT DEFAULT NULL,
     cover_offset INTEGER DEFAULT NULL,
+    trim_margins INTEGER DEFAULT 0,
     auto_translate INTEGER DEFAULT 0,
     tagged_at REAL DEFAULT NULL,
     added_at REAL NOT NULL,
@@ -135,6 +136,10 @@ class Database:
         bootstrap.models_dir.mkdir(parents=True, exist_ok=True)
         with self.connect() as conn:
             conn.executescript(SCHEMA)
+            # Lightweight schema migrations for existing databases
+            series_cols = {r["name"] for r in conn.execute("PRAGMA table_info(series)")}
+            if "trim_margins" not in series_cols:
+                conn.execute("ALTER TABLE series ADD COLUMN trim_margins INTEGER DEFAULT 0")
             # Seed initial settings from env if not already present in DB
             existing = {
                 row["key"] for row in conn.execute("SELECT key FROM settings")

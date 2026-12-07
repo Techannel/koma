@@ -200,6 +200,7 @@ export const coverUrl = (seriesId: number, v?: number) =>
   v ? `/api/series/${seriesId}/cover?v=${Math.floor(v)}` : `/api/series/${seriesId}/cover`
 export const chapterCoverUrl = (chapterId: number, v?: number) =>
   v ? `/api/chapters/${chapterId}/cover?v=${Math.floor(v)}` : `/api/chapters/${chapterId}/cover`
-export const pageUrl = (chapterId: number, pageIndex: number) => `/api/chapters/${chapterId}/pages/${pageIndex}`
+export const pageUrl = (chapterId: number, pageIndex: number, trim = false) =>
+  `/api/chapters/${chapterId}/pages/${pageIndex}${trim ? '?trim=1' : ''}`
 export const proxyImageUrl = (url: string) =>
   url ? `/api/proxy/image?url=${encodeURIComponent(url)}` : ''

@@ -345,6 +345,16 @@ export function SeriesPage() {
             >
               Cover Offset: {(series.cover_offset ?? true) ? 'ON' : 'OFF'}
             </button>
+            <button
+              onClick={() => setPref({ trim_margins: !series.trim_margins })}
+              className={`rounded-lg border px-3 py-1.5 text-xs font-medium transition ${
+                series.trim_margins
+                  ? 'border-sky-400/40 bg-sky-500/15 text-sky-300'
+                  : 'border-white/10 bg-white/[0.04] text-paper-400'
+              }`}
+            >
+              Trim Margins: {series.trim_margins ? 'ON' : 'OFF'}
+            </button>
           </div>
         </section>
 
